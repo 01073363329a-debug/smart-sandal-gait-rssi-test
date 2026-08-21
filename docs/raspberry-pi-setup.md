@@ -25,7 +25,8 @@ chmod +x scripts/install-pi.sh scripts/run-pi.sh
 * `python3-venv`, `bluez` 설치
 * `.venv` 생성 및 `gait-rssi` 패키지 설치
 * `/etc/gait-rssi-collector.env` 생성
-* systemd 유닛 등록 준비
+* 설치를 실행한 일반 사용자명으로 systemd 유닛 생성
+* 해당 사용자를 `bluetooth` 그룹에 추가
 
 ## 3. 환경변수
 
@@ -71,6 +72,8 @@ python -m gait_rssi
 ./scripts/run-pi.sh
 ```
 
+설치 후 `bluetooth` 그룹 권한이 반영되도록 한 번 로그아웃했다가 다시 로그인하거나 재부팅한다.
+
 ## 6. systemd
 
 ```bash
@@ -88,13 +91,14 @@ sudo systemctl stop gait-rssi-collector
 
 ## 7. 사용자 권한
 
-Bluetooth 스캔을 위해 `pi` 사용자를 `bluetooth` 그룹에 넣는 것이 안전하다.
+설치 스크립트는 실행한 일반 사용자를 `bluetooth` 그룹에 자동으로 추가한다. 다음 명령으로 실제 값을 확인한다.
 
 ```bash
-sudo usermod -aG bluetooth pi
+systemctl cat gait-rssi-collector | grep -E '^(User|Group)='
+id
 ```
 
-재로그인 후 다시 실행한다.
+서비스 파일 원본의 `__GAIT_RSSI_USER__`, `__GAIT_RSSI_GROUP__`는 설치 시 치환되는 자리표시자이다. 서비스가 `root` 또는 존재하지 않는 `pi` 사용자로 실행되어서는 안 된다.
 
 ## 8. 시뮬레이터
 

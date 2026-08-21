@@ -9,10 +9,10 @@
 Linux/BlueZ:
 
 * `scanning_mode="active"`
-* `bluez={"filters": {"Transport": "le", "DuplicateData": False}}`
+* `bluez={"filters": {"Transport": "le", "DuplicateData": True}}`
 * 선택: `bluez={"adapter": "hci0"}`
 
-[Bleak 문서](https://bleak.readthedocs.io/en/latest/api/args.html)에 따르면 `DuplicateData: false`는 BlueZ 광고 데이터 중복 검출을 끈다. 그러나 HCI `LE Set Scan Enable`의 `Filter Duplicates`는 바꾸지 않는다. Linux 커널이 광고를 미리 합치면 콜백 횟수가 실제 패킷 수보다 적을 수 있다.
+[BlueZ Adapter API](https://bluez.readthedocs.io/en/latest/adapter-api/)에서 `DuplicateData=true`는 광고 데이터 중복 검출을 비활성화하여 반복 광고 보고를 허용하는 필터이다. Bleak에는 이 값을 `bluez.filters.DuplicateData`로 전달한다. 다만 이 설정만으로 HCI `LE Set Scan Enable`의 `Filter Duplicates` 동작까지 보장하지 않는다. Linux 커널이나 컨트롤러가 광고를 미리 합치면 callback 횟수가 실제 패킷 수보다 적을 수 있으므로 반드시 `btmon`과 비교한다.
 
 ## bluetoothctl
 

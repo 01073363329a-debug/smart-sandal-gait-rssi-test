@@ -51,6 +51,8 @@ node src\index.js
 * 같은 노트북 브라우저: `http://localhost:8080/`
 * 다른 장치: `http://WINDOWS_LAN_IP:8080/`
 
+같은 노트북의 loopback 화면만 시험 시작·종료·사전점검 명령을 보낼 수 있다. 다른 장치에서 연 화면은 실시간 확인과 진단을 위한 읽기 전용이다.
+
 ## 5. 서버 LAN IP 확인
 
 ```powershell

@@ -28,7 +28,7 @@ Windows 노트북 Node.js 서버
 같은 노트북 브라우저 대시보드 (Chart.js 로컬 파일)
 ```
 
-BLE 스캔은 연결이 끊겨도 멈추지 않는다. 미전송 배치는 로컬 JSONL에 남고, 재접속 후 sequence 순서로 다시 보내며 서버 ACK가 있는 항목만 제거한다.
+BLE 스캔은 서버 연결이 끊겨도 계속된다. 미전송 세션 배치는 Pi의 pending JSONL에 남고, 재접속 후 sequence 순서로 다시 보낸다. 서버 JSONL에 영구 저장된 것이 확인된 ACK 항목만 제거한다. 서버 재시작 시 활성 세션과 실제 저장 sequence를 JSONL에서 복구한다.
 
 ## 디렉터리 구조
 
@@ -120,6 +120,8 @@ python -m gait_rssi
 * 같은 PC 다른 표기: `http://localhost:8080/`
 * 다른 장치: `http://<WINDOWS_LAN_IP>:8080/`
 
+다른 장치에서 접속한 대시보드는 읽기 전용이다. 시험 시작·종료·사전점검은 서버 노트북의 `127.0.0.1` 또는 `localhost` 화면에서만 실행한다.
+
 ## Windows 방화벽
 
 관리자 PowerShell:
@@ -151,12 +153,16 @@ IP는 `.env`에만 넣고 소스에 고정하지 않는다.
 | `WS_SERVER_URL` | Pi → 서버 | `ws://YOUR_WINDOWS_LAN_IP:8080/ws/receiver` |
 | `SERVER_PORT` | HTTP/WS 포트 | `8080` |
 | `PENDING_QUEUE_PATH` | 미전송 큐 | `./data/pending/pending.jsonl` |
+| `PENDING_MAX_BYTES` | pending 최대 크기 | `268435456` (256 MiB) |
+| `MIN_FREE_DISK_BYTES` | 새 시험에 필요한 최소 여유 | `536870912` (512 MiB) |
+| `WS_MAX_PAYLOAD_BYTES` | WebSocket 메시지 최대 크기 | `1048576` |
+| `WS_HEARTBEAT_INTERVAL_MS` | 끊긴 연결 확인 간격 | `15000` |
 | `LOG_LEVEL` | 로그 | `INFO` |
 | `RECEIVER_TOKEN` | 인증 | `.env`만 사용 |
 
 ## 사전점검
 
-대시보드의 `60초 사전점검` 또는 Pi가 `start_precheck` control을 수신하면 60초 정지 신호를 모아 패킷 수, 초당 수신, 간격 통계, RSSI 평균/중앙값/표준편차/MAD, 500 ms 무수신 비율, 추정 광고 간격을 계산한다. 광고 주기가 500 ms보다 길거나 누락이 크면 `caution` 또는 `unsuitable`이다. 강제로 성공 처리하지 않는다.
+대시보드의 `60초 사전점검` 또는 Pi가 `start_precheck` control을 수신하면 60초 정지 신호를 모아 패킷 수, 초당 수신, 간격 통계, RSSI 평균/중앙값/표준편차/MAD, 500 ms 무수신 비율, 추정 광고 간격을 계산한다. 무수신 비율의 분모는 첫·마지막 수신 구간이 아니라 설정된 전체 60초의 120개 window이다. 광고 주기가 500 ms보다 길거나 누락이 크면 `caution` 또는 `unsuitable`이다.
 
 ## 실제 시험
 
@@ -231,3 +237,4 @@ CSV 컬럼은 `docs/data-spec.md`를 본다.
 * `docs/troubleshooting.md`
 * `docs/data-spec.md`
 * `docs/ble-repeat-advertisement.md`
+* `docs/hardware-validation.md`

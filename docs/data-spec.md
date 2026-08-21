@@ -9,7 +9,7 @@
 | 역할 | 경로 | 인증 |
 | --- | --- | --- |
 | Raspberry Pi / 시뮬레이터 | `/ws/receiver` | hello 메시지의 `RECEIVER_TOKEN` |
-| 브라우저 | `/ws/browser` | 1차 버전 없음(로컬 LAN) |
+| 브라우저 | `/ws/browser` | 원격은 읽기 전용, 시험 제어는 서버 노트북 loopback만 허용 |
 
 ## Pi → 서버 메시지
 
@@ -23,8 +23,12 @@
 
 ## 서버 → Pi
 
-* `ack` — `session_id + sequence`. 중복 배치에도 ACK를 보내 클라이언트가 대기열을 비우게 한다.
+* `ack` — `session_id + sequence`. JSONL에 영구 저장된 새 batch 또는 JSONL에서 확인된 중복 batch에만 보낸다.
 * `control` — `start_session`, `stop_session`, `start_precheck`, `pong`
+
+`start_session`에는 서버가 생성한 `session_id`와 `next_sequence`가 포함된다. Pi는 `max(next_sequence - 1, 같은 세션의 pending 최대 sequence)` 뒤에서 새 sequence를 만든다. 이전 버전 서버처럼 `next_sequence`가 없는 제어 메시지는 안전한 연속성을 확인할 수 없으므로 세션 시작을 거부한다.
+
+세션 ID는 브라우저 입력을 사용하지 않고 서버가 생성한다. 서버는 세션 경로를 `SESSION_DIR` 내부로 다시 검증한다.
 
 ## 저장 파일
 
@@ -38,6 +42,10 @@
 | `<id>-meta.json` | 시험 메타데이터 |
 
 영상 파일은 저장하지 않는다. 영상 파일명만 메타데이터에 남긴다.
+
+JSONL이 원시 데이터의 기준 파일이다. 서버는 JSONL append와 `fsync` 성공 후에만 sequence를 저장 완료로 간주한다. 서버 재시작 시 meta와 JSONL을 읽어 활성 세션 및 실제 저장 sequence를 복구한다.
+
+raw sample에 개별 `received_at_utc`가 있으므로 대시보드 raw 점은 이 수집 시각을 사용한다. 500 ms 집계선은 `window_ended_at_utc`를 사용하며 브라우저 도착 시각을 사용하지 않는다.
 
 ## windows CSV 컬럼
 
