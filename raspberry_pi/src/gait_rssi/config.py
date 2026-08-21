@@ -52,6 +52,10 @@ class CollectorConfig:
     reconnect_min_seconds: float
     reconnect_max_seconds: float
     pending_queue_path: Path
+    pending_max_bytes: int
+    min_free_disk_bytes: int
+    scanner_retry_min_seconds: float
+    scanner_retry_max_seconds: float
     log_level: str
     schema_version: str
     mapping: BeaconMapping
@@ -114,6 +118,10 @@ def build_config(argv: list[str] | None = None) -> CollectorConfig:
         reconnect_min_seconds=_as_float("RECONNECT_MIN_SECONDS", float(defaults.get("reconnect_min_seconds", 1))),
         reconnect_max_seconds=_as_float("RECONNECT_MAX_SECONDS", float(defaults.get("reconnect_max_seconds", 30))),
         pending_queue_path=pending,
+        pending_max_bytes=_as_int("PENDING_MAX_BYTES", int(defaults.get("pending_max_bytes", 256 * 1024 * 1024))),
+        min_free_disk_bytes=_as_int("MIN_FREE_DISK_BYTES", int(defaults.get("min_free_disk_bytes", 512 * 1024 * 1024))),
+        scanner_retry_min_seconds=_as_float("SCANNER_RETRY_MIN_SECONDS", float(defaults.get("scanner_retry_min_seconds", 1))),
+        scanner_retry_max_seconds=_as_float("SCANNER_RETRY_MAX_SECONDS", float(defaults.get("scanner_retry_max_seconds", 30))),
         log_level=args.log_level.upper(),
         schema_version=os.environ.get("SCHEMA_VERSION", defaults.get("schema_version", "1.0.0")),
         mapping=mapping,

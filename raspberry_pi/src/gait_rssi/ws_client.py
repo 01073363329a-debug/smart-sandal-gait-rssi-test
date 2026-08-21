@@ -110,7 +110,7 @@ class WebSocketPublisher:
                     delay = min(max(delay * 2, self.reconnect_min_s), self.reconnect_max_s)
 
     async def publish(self, message: dict[str, Any]) -> None:
-        if message.get("message_type") == "batch":
+        if message.get("message_type") == "batch" and not str(message.get("session_id", "")).startswith("idle-"):
             self.queue.enqueue(message["session_id"], message["sequence"], message)
         if not self.connected or self._socket is None:
             return

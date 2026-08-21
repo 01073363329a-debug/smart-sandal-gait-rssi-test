@@ -1,4 +1,4 @@
-from gait_rssi.pending_queue import PendingQueue
+from gait_rssi.pending_queue import PendingQueue, PendingStorageError
 from gait_rssi.protocol import batch_message, next_sequence
 from gait_rssi.timeutil import clock_offset_ms
 from datetime import datetime, timezone
@@ -49,6 +49,37 @@ def test_corrupt_trailing_line_is_skipped(tmp_path):
         handle.write("{not-json\n")
     revived = PendingQueue(path)
     assert [item.sequence for item in revived.unacked_in_order()] == [1]
+
+
+def test_valid_json_with_invalid_sequence_is_skipped(tmp_path):
+    path = tmp_path / "pending.jsonl"
+    path.write_text('{"session_id":"sess-1","sequence":"bad","acked":false,"message":{}}\n', encoding="utf-8")
+    revived = PendingQueue(path)
+    assert revived.unacked_in_order() == []
+
+
+def test_pending_limit_rejects_before_mutating_memory(tmp_path):
+    path = tmp_path / "pending.jsonl"
+    queue = PendingQueue(path, max_bytes=10, min_free_bytes=0)
+    try:
+        queue.enqueue("sess-1", 1, sample_batch(1))
+    except PendingStorageError:
+        pass
+    else:
+        raise AssertionError("expected PendingStorageError")
+    assert len(queue) == 0
+    assert queue.max_sequence("sess-1") == 0
+
+
+def test_low_disk_status_blocks_new_trial_data(tmp_path, monkeypatch):
+    class Usage:
+        free = 5
+
+    monkeypatch.setattr("gait_rssi.pending_queue.shutil.disk_usage", lambda _path: Usage())
+    queue = PendingQueue(tmp_path / "pending.jsonl", max_bytes=0, min_free_bytes=10)
+    status = queue.storage_status()
+    assert status["ok"] is False
+    assert "free disk space" in status["reason"]
 
 
 def test_clock_offset():

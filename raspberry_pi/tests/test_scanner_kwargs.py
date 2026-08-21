@@ -6,7 +6,7 @@ def test_linux_scanner_kwargs_use_documented_duplicate_data(monkeypatch):
     kwargs = bleak_scanner_kwargs("hci0")
     assert kwargs["scanning_mode"] == "active"
     assert kwargs["bluez"]["adapter"] == "hci0"
-    assert kwargs["bluez"]["filters"]["DuplicateData"] is False
+    assert kwargs["bluez"]["filters"]["DuplicateData"] is True
     assert kwargs["bluez"]["filters"]["Transport"] == "le"
 
 

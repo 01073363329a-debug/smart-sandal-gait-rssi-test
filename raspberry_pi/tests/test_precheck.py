@@ -28,3 +28,24 @@ def test_mapping_used_in_precheck_identity():
     mapping = BeaconMapping("C3:00:00:3F:3B:7E", "C3:00:00:3F:3B:90")
     assert mapping.display_name("left") == "왼발"
     assert mapping.display_name("right") == "오른발"
+
+
+def test_precheck_missing_ratio_uses_entire_configured_duration():
+    samples = [
+        RawSample("left", "C3:00:00:3F:3B:7E", -60, "2026-08-21T00:00:00.010Z", 10 + i, 0)
+        for i in range(30)
+    ]
+    summary = summarize_beacon(
+        samples,
+        duration_s=60,
+        window_ms=500,
+        started_monotonic_ms=0,
+    )
+    assert summary["missing_window_ratio"] == round(119 / 120, 4)
+    assert summary["verdict"] == "unsuitable"
+
+
+def test_precheck_without_packets_is_unsuitable():
+    summary = summarize_beacon([], duration_s=60, window_ms=500, started_monotonic_ms=5000)
+    assert summary["missing_window_ratio"] == 1.0
+    assert summary["verdict"] == "unsuitable"
