@@ -27,8 +27,8 @@ function createCharts() {
       datasets: [
         lineDataset("왼발", LEFT),
         lineDataset("오른발", RIGHT),
-        { ...lineDataset("왼발 raw", LEFT), borderDash: [4, 4], hidden: true, borderWidth: 1, pointRadius: 1 },
-        { ...lineDataset("오른발 raw", RIGHT), borderDash: [4, 4], hidden: true, borderWidth: 1, pointRadius: 1 },
+        { ...lineDataset("왼발 raw", LEFT), showLine: false, hidden: true, borderWidth: 0, pointRadius: 2 },
+        { ...lineDataset("오른발 raw", RIGHT), showLine: false, hidden: true, borderWidth: 0, pointRadius: 2 },
       ],
     },
     options: chartOptions(-100, -30, "dBm"),
@@ -97,10 +97,10 @@ function pushPoint(dataset, x, y) {
     return;
   }
   dataset.data.push({ x, y: y === null || y === undefined ? null : y });
-  const cutoff = x - 30;
-  while (dataset.data.length && dataset.data[0].x < cutoff) {
-    dataset.data.shift();
-  }
+  dataset.data.sort((left, right) => left.x - right.x);
+  const latest = dataset.data.at(-1)?.x ?? x;
+  const cutoff = latest - 30;
+  dataset.data = dataset.data.filter((point) => point.x >= cutoff);
 }
 
 function setTimeWindow(chart, latestX) {

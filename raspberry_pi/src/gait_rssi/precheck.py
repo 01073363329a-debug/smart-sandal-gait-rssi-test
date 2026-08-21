@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import math
 from typing import Iterable
 
 from gait_rssi.models import RawSample
@@ -15,19 +16,26 @@ def summarize_beacon(
     missing_ratio_caution: float = 0.10,
     missing_ratio_unsuitable: float = 0.30,
     min_packets: int = 30,
+    started_monotonic_ms: int = 0,
 ) -> dict:
-    packet_count = len(samples)
+    ended_monotonic_ms = started_monotonic_ms + duration_s * 1000
+    eligible_samples = [
+        sample for sample in samples
+        if started_monotonic_ms <= sample.monotonic_ms < ended_monotonic_ms
+    ]
+    packet_count = len(eligible_samples)
     packets_per_sec = packet_count / duration_s if duration_s > 0 else 0.0
-    stamps = [sample.monotonic_ms for sample in samples]
+    stamps = [sample.monotonic_ms for sample in eligible_samples]
     gaps = intervals(stamps)
-    rssis = [sample.rssi for sample in samples]
-    window_ids = [sample.window_id for sample in samples]
-    if window_ids:
-        first_window, last_window = min(window_ids), max(window_ids)
-    else:
-        total_windows = max(1, int(duration_s * 1000 / window_ms))
-        first_window, last_window = 0, total_windows - 1
-    ratio = missing_window_ratio(window_ids, first_window, last_window) if window_ids else 1.0
+    rssis = [sample.rssi for sample in eligible_samples]
+    total_windows = max(1, math.ceil(duration_s * 1000 / window_ms))
+    # Use windows anchored at the explicit precheck start. Deriving the range
+    # from the first and last received packets hides missing time at both ends.
+    window_ids = [
+        int((sample.monotonic_ms - started_monotonic_ms) // window_ms)
+        for sample in eligible_samples
+    ]
+    ratio = missing_window_ratio(window_ids, 0, total_windows - 1) if window_ids else 1.0
     estimated = median(gaps)
 
     verdict = "ok"
@@ -68,9 +76,11 @@ class PrecheckCollector:
         self.window_ms = window_ms
         self.samples: dict[str, list[RawSample]] = defaultdict(list)
         self.active = False
+        self.started_monotonic_ms = 0
 
-    def start(self) -> None:
+    def start(self, started_monotonic_ms: int = 0) -> None:
         self.samples = defaultdict(list)
+        self.started_monotonic_ms = int(started_monotonic_ms)
         self.active = True
 
     def add(self, sample: RawSample) -> None:
@@ -86,6 +96,7 @@ class PrecheckCollector:
                 self.samples.get(foot, []),
                 duration_s=self.duration_s,
                 window_ms=self.window_ms,
+                started_monotonic_ms=self.started_monotonic_ms,
             )
             summary.update(
                 {

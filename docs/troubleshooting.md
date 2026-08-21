@@ -48,7 +48,7 @@ python -c "import bleak; print(bleak.__version__)"
 Linux 커널/BlueZ는 광고 중복을 억제할 수 있다. 이 프로젝트는 문서화된 Bleak 옵션만 사용한다.
 
 * 활성 스캔 (`scanning_mode="active"`)
-* BlueZ `DuplicateData: false` (Bleak 기본값과 동일, 광고 데이터 중복 검출 비활성)
+* BlueZ `DuplicateData: true` (반복 광고 보고를 위해 광고 데이터 중복 검출 비활성)
 
 이 설정은 HCI `LE Set Scan Enable`의 `Filter Duplicates`를 바꾸지 않는다. 커널이 HCI 단에서 중복을 버리면 콜백이 줄어든다.
 
@@ -78,3 +78,19 @@ Windows는 인터넷 시간 동기화를 켠다. 경고 임계값 기본값은 2
 ## 미전송 데이터가 남음
 
 Pi의 `PENDING_QUEUE_PATH`(기본 `data/pending/pending.jsonl`)를 본다. 재접속 후 ACK를 받아야 제거된다. 프로세스가 죽어도 JSONL append + compact로 복구한다.
+
+ACK는 서버 JSONL에 batch가 `fsync`되었거나, 서버 재시작 복구 과정에서 같은 sequence가 실제 JSONL에 존재하는 것이 확인된 경우에만 전송된다. `batch_not_stored`가 표시되면 pending 파일을 삭제하지 말고 서버의 `SESSION_DIR`, 디스크 여유 공간과 파일 권한을 확인한다.
+
+`derived_csv_error`가 표시되면 원본 JSONL은 저장됐지만 windows 또는 raw CSV 작성에 실패한 것이다. 시스템은 세션을 자동 종료한다. 해당 JSONL을 보존하고 디스크 여유·파일 권한을 해결한 뒤 새 세션으로 다시 시험한다.
+
+기본 보호값은 pending 최대 256 MiB, 최소 디스크 여유 512 MiB이다. `pending_storage_blocked`가 표시되면 새 시험을 시작하지 말고 다음을 확인한다.
+
+```bash
+df -h
+du -h data/pending/pending.jsonl
+tail -n 50 data/collector.log
+```
+
+## 원격 브라우저에서 버튼이 비활성화됨
+
+다른 장치에서 연 대시보드는 읽기 전용이다. 시험 시작·종료·사전점검·화면 초기화는 Windows 서버가 실행되는 같은 노트북의 `http://127.0.0.1:8080/`에서만 수행한다.

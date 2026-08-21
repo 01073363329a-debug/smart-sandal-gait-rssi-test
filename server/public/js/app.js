@@ -1,7 +1,7 @@
 const state = {
-  startedAt: Date.now(),
   sessionStartedAt: null,
-  originMs: Date.now(),
+  collectionOriginMs: null,
+  latestCollectionX: 0,
 };
 
 const charts = window.createCharts ? window.createCharts() : null;
@@ -11,12 +11,18 @@ function $(id) {
 }
 
 function meta() {
-  const data = Object.fromEntries(new FormData($("meta-form")).entries());
-  return data;
+  return Object.fromEntries(new FormData($("meta-form")).entries());
 }
 
 function setText(id, value) {
-  $(id).textContent = value;
+  $(id).textContent = String(value);
+}
+
+function showAlert(text) {
+  const alert = document.createElement("div");
+  alert.className = "warn";
+  alert.textContent = String(text);
+  $("alerts").replaceChildren(alert);
 }
 
 function connect() {
@@ -28,8 +34,11 @@ function connect() {
     setTimeout(connect, 1500);
   };
   ws.onmessage = (event) => {
-    const message = JSON.parse(event.data);
-    onMessage(message);
+    try {
+      onMessage(JSON.parse(event.data));
+    } catch {
+      showAlert("서버에서 올바르지 않은 메시지를 받았습니다.");
+    }
   };
   window.serverSocket = ws;
 }
@@ -44,16 +53,18 @@ function onMessage(message) {
     return;
   }
   if (message.message_type === "precheck_result") {
-    $("alerts").innerHTML = `<div class="warn">사전점검: ${message.payload.overall_verdict} · ${(message.payload.notes || []).join(" / ")}</div>`;
+    showAlert(`사전점검: ${message.payload.overall_verdict} · ${(message.payload.notes || []).join(" / ")}`);
     return;
   }
   if (message.message_type === "session_started") {
-    state.sessionStartedAt = Date.now();
-    $("alerts").innerHTML = `<div class="warn">세션 시작: ${message.payload.session_id}</div>`;
+    state.sessionStartedAt = Date.parse(message.payload.started_at_utc) || Date.now();
+    resetCollectionTimeline();
+    clearCharts();
+    showAlert(`세션 시작: ${message.payload.session_id}`);
     return;
   }
   if (message.message_type === "error") {
-    $("alerts").innerHTML = `<div class="warn">${message.payload?.detail || message.detail || "오류"}</div>`;
+    showAlert(message.payload?.detail || message.detail || "오류");
     return;
   }
   if (message.message_type === "clear_display") {
@@ -61,55 +72,98 @@ function onMessage(message) {
   }
 }
 
+function resetCollectionTimeline() {
+  state.collectionOriginMs = null;
+  state.latestCollectionX = 0;
+}
+
+function collectionTimeSeconds(isoTimestamp, fallbackOriginIso) {
+  const timestamp = Date.parse(isoTimestamp);
+  if (!Number.isFinite(timestamp)) {
+    return null;
+  }
+  if (state.collectionOriginMs === null) {
+    const fallback = Date.parse(fallbackOriginIso);
+    state.collectionOriginMs = Number.isFinite(fallback) ? fallback : timestamp;
+  }
+  return (timestamp - state.collectionOriginMs) / 1000;
+}
+
 function onBatch(batch, offsetMs) {
   const left = batch.beacons.left;
   const right = batch.beacons.right;
   paintCard("left", left, batch.quality?.samples_per_sec?.left);
   paintCard("right", right, batch.quality?.samples_per_sec?.right);
-  const t = (Date.now() - state.originMs) / 1000;
-  if (charts) {
+
+  const t = collectionTimeSeconds(batch.window_ended_at_utc, batch.window_started_at_utc);
+  if (charts && t !== null) {
+    state.latestCollectionX = Math.max(state.latestCollectionX, t);
     window.pushPoint(charts.rssi.data.datasets[0], t, left.aggregate.missing ? null : left.aggregate.median_rssi);
     window.pushPoint(charts.rssi.data.datasets[1], t, right.aggregate.missing ? null : right.aggregate.median_rssi);
-    window.pushPoint(charts.rssi.data.datasets[2], t, left.aggregate.missing ? null : left.aggregate.latest_rssi);
-    window.pushPoint(charts.rssi.data.datasets[3], t, right.aggregate.missing ? null : right.aggregate.latest_rssi);
+    pushRawSamples(charts.rssi.data.datasets[2], left.samples, batch.window_started_at_utc);
+    pushRawSamples(charts.rssi.data.datasets[3], right.samples, batch.window_started_at_utc);
     const diff = left.aggregate.missing || right.aggregate.missing
       ? null
       : Number(left.aggregate.median_rssi) - Number(right.aggregate.median_rssi);
     window.pushPoint(charts.diff.data.datasets[0], t, diff);
-    const leftRate = left.aggregate.missing ? 0 : (left.aggregate.sample_count || 0) / 0.5;
-    const rightRate = right.aggregate.missing ? 0 : (right.aggregate.sample_count || 0) / 0.5;
+    const durationSeconds = Math.max(
+      0.001,
+      (Date.parse(batch.window_ended_at_utc) - Date.parse(batch.window_started_at_utc)) / 1000,
+    );
+    const leftRate = batch.quality?.samples_per_sec?.left ?? left.aggregate.sample_count / durationSeconds;
+    const rightRate = batch.quality?.samples_per_sec?.right ?? right.aggregate.sample_count / durationSeconds;
     window.pushPoint(charts.quality.data.datasets[0], t, leftRate);
     window.pushPoint(charts.quality.data.datasets[1], t, rightRate);
-    window.setTimeWindow(charts.rssi, t);
-    window.setTimeWindow(charts.diff, t);
-    window.setTimeWindow(charts.quality, t);
+    window.setTimeWindow(charts.rssi, state.latestCollectionX);
+    window.setTimeWindow(charts.diff, state.latestCollectionX);
+    window.setTimeWindow(charts.quality, state.latestCollectionX);
     charts.rssi.update("none");
     charts.diff.update("none");
     charts.quality.update("none");
   }
-  const row = `<tr>
-    <td>${batch.sequence}</td>
-    <td>${batch.window_id}</td>
-    <td>${fmt(left.aggregate.median_rssi, left.aggregate.missing)}</td>
-    <td>${left.aggregate.sample_count}</td>
-    <td>${fmt(right.aggregate.median_rssi, right.aggregate.missing)}</td>
-    <td>${right.aggregate.sample_count}</td>
-    <td>${batch.sent_at_utc}</td>
-  </tr>`;
-  $("batch-body").insertAdjacentHTML("afterbegin", row);
+  prependBatchRow(batch, left, right);
+  renderQuality(batch, offsetMs);
+}
+
+function pushRawSamples(dataset, samples, fallbackOriginIso) {
+  for (const sample of samples || []) {
+    const x = collectionTimeSeconds(sample.received_at_utc, fallbackOriginIso);
+    if (x !== null) {
+      window.pushPoint(dataset, x, sample.rssi);
+      state.latestCollectionX = Math.max(state.latestCollectionX, x);
+    }
+  }
+}
+
+function prependBatchRow(batch, left, right) {
+  const values = [
+    batch.sequence,
+    batch.window_id,
+    fmt(left.aggregate.median_rssi, left.aggregate.missing),
+    left.aggregate.sample_count,
+    fmt(right.aggregate.median_rssi, right.aggregate.missing),
+    right.aggregate.sample_count,
+    batch.sent_at_utc,
+  ];
+  const row = document.createElement("tr");
+  for (const value of values) {
+    const cell = document.createElement("td");
+    cell.textContent = String(value);
+    row.appendChild(cell);
+  }
+  $("batch-body").prepend(row);
   while ($("batch-body").rows.length > 20) {
     $("batch-body").deleteRow(-1);
   }
-  renderQuality(batch, offsetMs);
 }
 
 function paintCard(foot, beacon, rate) {
   const missing = beacon.aggregate.missing;
   setText(`${foot}-median`, missing ? "missing" : `${beacon.aggregate.median_rssi} dBm`);
   setText(`${foot}-raw`, missing ? "missing" : `${beacon.aggregate.latest_rssi} dBm`);
-  setText(`${foot}-count`, String(beacon.aggregate.sample_count));
-  setText(`${foot}-missing`, missing ? "true" : "false");
-  setText(`${foot}-rate`, rate === undefined ? `${(beacon.aggregate.sample_count / 0.5).toFixed(1)}` : String(rate));
+  setText(`${foot}-count`, beacon.aggregate.sample_count);
+  setText(`${foot}-missing`, missing);
+  setText(`${foot}-rate`, rate === undefined ? "-" : rate);
   $(`${foot}-missing`).className = missing ? "missing" : "";
 }
 
@@ -118,42 +172,63 @@ function fmt(value, missing) {
 }
 
 function renderFullStatus(status) {
-  window.latestStatus = status;
+  window.latestStatus = { ...(window.latestStatus || {}), ...status };
   renderStatus(status);
-  $("diagnostics").textContent = JSON.stringify(status, null, 2);
+  $("diagnostics").textContent = JSON.stringify(window.latestStatus, null, 2);
+  const canControl = window.latestStatus.browser_control_allowed !== false;
+  for (const id of ["btn-precheck", "btn-start", "btn-stop", "btn-clear"]) {
+    $(id).disabled = !canControl;
+  }
+  if (!canControl) {
+    showAlert("원격 브라우저는 읽기 전용입니다. 시험 제어는 서버 노트북에서 실행하세요.");
+  }
 }
 
 function renderStatus(status) {
-  const current = window.latestStatus || {};
-  const pi = status.pi_connected ?? current.pi_connected;
+  const current = { ...(window.latestStatus || {}), ...status };
+  const pi = current.pi_connected;
   const elapsed = state.sessionStartedAt ? Math.floor((Date.now() - state.sessionStartedAt) / 1000) : 0;
-  $("status-pills").innerHTML = [
-    pill("서버", "연결됨", true),
-    pill("Raspberry Pi", pi ? "연결됨" : "끊김", pi),
-    pill("브라우저 WS", (status.browser || "connected") === "connected" ? "연결됨" : "끊김", (status.browser || "connected") === "connected"),
-    pill("세션", current.active_session_id || "없음", Boolean(current.active_session_id)),
-    pill("경과", `${elapsed}s`, true),
-    pill("마지막 수신", current.last_batch_at_utc || "-", Boolean(current.last_batch_at_utc)),
-    pill("시간차", current.clock_offset_ms == null ? "-" : `${current.clock_offset_ms}ms`, Math.abs(current.clock_offset_ms || 0) < 2000),
-  ].join("");
-}
-
-function pill(label, value, ok) {
-  return `<span class="pill ${ok ? "ok" : "bad"}">${label}: ${value}</span>`;
+  const values = [
+    ["서버", "연결됨", true],
+    ["Raspberry Pi", pi ? "연결됨" : "끊김", pi],
+    ["브라우저 WS", current.browser === "disconnected" ? "끊김" : "연결됨", current.browser !== "disconnected"],
+    ["세션", current.active_session_id || "없음", Boolean(current.active_session_id)],
+    ["경과", `${elapsed}s`, true],
+    ["마지막 수신", current.last_batch_at_utc || "-", Boolean(current.last_batch_at_utc)],
+    ["시간차", current.clock_offset_ms == null ? "-" : `${current.clock_offset_ms}ms`, Math.abs(current.clock_offset_ms || 0) < 2000],
+  ];
+  const container = $("status-pills");
+  container.replaceChildren();
+  for (const [label, value, ok] of values) {
+    const pill = document.createElement("span");
+    pill.className = `pill ${ok ? "ok" : "bad"}`;
+    pill.textContent = `${label}: ${value}`;
+    container.appendChild(pill);
+  }
 }
 
 function renderQuality(batch, offsetMs) {
   const q = batch.quality || {};
-  $("quality-grid").innerHTML = `
-    <div>왼발 samples/s<br><b>${q.samples_per_sec?.left ?? "-"}</b></div>
-    <div>오른발 samples/s<br><b>${q.samples_per_sec?.right ?? "-"}</b></div>
-    <div>무수신 구간<br><b>L ${q.missing_windows?.left ?? 0} / R ${q.missing_windows?.right ?? 0}</b></div>
-    <div>재접속<br><b>${batch.pi_status?.reconnect_count ?? 0}</b></div>
-    <div>대기열<br><b>${batch.pi_status?.pending_queue_depth ?? 0}</b></div>
-    <div>시간차<br><b>${offsetMs ?? "-"} ms</b></div>
-    <div>사전점검<br><b>${q.precheck_status ?? "not_run"}</b></div>
-    <div>스캔<br><b>${batch.pi_status?.scan_active ? "active" : "stopped"}</b></div>
-  `;
+  const values = [
+    ["왼발 packets/s", q.samples_per_sec?.left ?? "-"],
+    ["오른발 packets/s", q.samples_per_sec?.right ?? "-"],
+    ["무수신 구간", `L ${q.missing_windows?.left ?? 0} / R ${q.missing_windows?.right ?? 0}`],
+    ["재접속", batch.pi_status?.reconnect_count ?? 0],
+    ["대기열", batch.pi_status?.pending_queue_depth ?? 0],
+    ["시간차", `${offsetMs ?? "-"} ms`],
+    ["사전점검", q.precheck_status ?? "not_run"],
+    ["스캔", batch.pi_status?.scan_active ? "active" : "stopped"],
+  ];
+  const grid = $("quality-grid");
+  grid.replaceChildren();
+  for (const [label, value] of values) {
+    const item = document.createElement("div");
+    const title = document.createTextNode(`${label} `);
+    const bold = document.createElement("b");
+    bold.textContent = String(value);
+    item.append(title, document.createElement("br"), bold);
+    grid.appendChild(item);
+  }
 }
 
 function send(payload) {
@@ -188,18 +263,16 @@ async function countdown() {
 }
 
 function clearCharts() {
-  if (!charts) {
-    return;
-  }
-  state.originMs = Date.now();
-  for (const chart of Object.values(charts)) {
-    for (const dataset of chart.data.datasets) {
-      dataset.data = [];
+  if (charts) {
+    for (const chart of Object.values(charts)) {
+      for (const dataset of chart.data.datasets) {
+        dataset.data = [];
+      }
+      window.setTimeWindow(chart, 30);
+      chart.update("none");
     }
-    window.setTimeWindow(chart, 30);
-    chart.update("none");
   }
-  $("batch-body").innerHTML = "";
+  $("batch-body").replaceChildren();
 }
 
 $("btn-precheck").onclick = () => send({ message_type: "control", command: "start_precheck" });
@@ -222,5 +295,6 @@ $("apply-axis").onclick = () => {
   window.setYRange(charts.rssi, min, max);
 };
 
+window.dashboardTestHelpers = { collectionTimeSeconds, resetCollectionTimeline };
 setInterval(() => renderStatus(window.latestStatus || {}), 1000);
 connect();

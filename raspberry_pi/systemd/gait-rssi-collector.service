@@ -6,8 +6,8 @@ Requires=bluetooth.service
 
 [Service]
 Type=simple
-User=pi
-Group=pi
+User=__GAIT_RSSI_USER__
+Group=__GAIT_RSSI_GROUP__
 WorkingDirectory=/opt/smart-sandal-gait-rssi-test
 EnvironmentFile=-/etc/gait-rssi-collector.env
 Environment=PYTHONUNBUFFERED=1

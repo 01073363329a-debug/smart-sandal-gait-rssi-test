@@ -340,6 +340,12 @@
       "type": "object",
       "additionalProperties": true,
       "required": ["schema_version", "message_type", "command", "sent_at_utc"],
+      "allOf": [
+        {
+          "if": { "properties": { "command": { "const": "start_session" } } },
+          "then": { "required": ["session_id", "next_sequence"] }
+        }
+      ],
       "properties": {
         "schema_version": { "$ref": "#/definitions/schemaVersion" },
         "message_type": { "const": "control" },
@@ -354,6 +360,7 @@
         },
         "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
         "session_id": { "type": ["string", "null"] },
+        "next_sequence": { "type": "integer", "minimum": 1 },
         "metadata": { "type": "object" }
       }
     },

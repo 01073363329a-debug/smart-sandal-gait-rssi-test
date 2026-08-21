@@ -22,7 +22,9 @@ def bleak_scanner_kwargs(adapter: str | None = None) -> dict:
         bluez: dict = {
             "filters": {
                 "Transport": "le",
-                "DuplicateData": False,
+                # BlueZ reports repeated advertisements when duplicate-data
+                # filtering is disabled by setting this discovery filter true.
+                "DuplicateData": True,
             }
         }
         if adapter:
@@ -48,6 +50,8 @@ class BeaconScanner:
         self.active = False
         self.accepted = 0
         self.ignored = 0
+        self.restart_count = 0
+        self.last_error: str | None = None
 
     def handle_advertisement(self, address: str, rssi: int | None) -> RawSample | None:
         if rssi is None:

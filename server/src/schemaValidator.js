@@ -32,10 +32,16 @@ export function assertAllowedDevice(message, config) {
     if (!beacon) {
       return `missing beacon ${foot}`;
     }
+    if (beacon.foot !== foot) {
+      return `beacon foot mismatch for ${foot}: ${beacon.foot}`;
+    }
     if (String(beacon.beacon_mac).toUpperCase() !== expected.toUpperCase()) {
       return `unexpected MAC for ${foot}: ${beacon.beacon_mac}`;
     }
     for (const sample of beacon.samples || []) {
+      if (sample.foot !== foot) {
+        return `raw sample foot mismatch for ${foot}: ${sample.foot}`;
+      }
       if (String(sample.beacon_mac).toUpperCase() !== expected.toUpperCase()) {
         return `raw sample MAC mismatch for ${foot}: ${sample.beacon_mac}`;
       }

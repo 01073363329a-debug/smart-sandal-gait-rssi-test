@@ -19,6 +19,8 @@ const { server, store, validator, hub } = createServer({
   sessionDir: path.join(tmp, "sessions"),
   dataDir: tmp,
 });
+let generatedSessionNumber = 1;
+store.sessionIdFactory = () => `sess-${generatedSessionNumber++}`;
 
 before(async () => {
   server.listen(0, "127.0.0.1");
@@ -147,6 +149,15 @@ function waitFor(ws, predicate) {
 test("JSON Schema accepts a valid batch and rejects a broken batch", () => {
   assert.equal(validator.validate(batch()).ok, true);
   assert.equal(validator.validate({ message_type: "batch" }).ok, false);
+  const startControl = {
+    schema_version: "1.0.0",
+    message_type: "control",
+    command: "start_session",
+    session_id: "sess-1",
+    sent_at_utc: "2026-08-21T00:00:00.000Z",
+  };
+  assert.equal(validator.validate(startControl).ok, false);
+  assert.equal(validator.validate({ ...startControl, next_sequence: 21 }).ok, true);
 });
 
 test("auth token helper rejects and allows", () => {
@@ -163,6 +174,13 @@ test("unknown MAC is rejected", () => {
     },
   });
   assert.match(assertAllowedDevice(bad, cfg), /unexpected MAC/);
+});
+
+test("nested beacon and raw sample foot must match their side", () => {
+  const cfg = loadConfig({ leftMac: "C3:00:00:3F:3B:7E", rightMac: "C3:00:00:3F:3B:90", allowedReceiverIds: ["rpi5-gait-test-01"] });
+  const bad = batch();
+  bad.beacons.left.samples[0].foot = "right";
+  assert.match(assertAllowedDevice(bad, cfg), /foot mismatch/);
 });
 
 test("receiver auth, ack, duplicate sequence, browser broadcast, session files", async () => {
@@ -219,6 +237,19 @@ test("invalid message is rejected after auth", async () => {
   receiverConn.ws.close();
 });
 
+test("a second receiver is rejected instead of replacing the first", async () => {
+  const firstConn = await connect(`ws://127.0.0.1:${port()}/ws/receiver`);
+  firstConn.ws.send(JSON.stringify(hello()));
+  await firstConn.first;
+
+  const secondConn = await connect(`ws://127.0.0.1:${port()}/ws/receiver`);
+  secondConn.ws.send(JSON.stringify(hello()));
+  const denied = await secondConn.first;
+  assert.equal(denied.code, "receiver_already_connected");
+  firstConn.ws.close();
+  secondConn.ws.close();
+});
+
 test("session start and stop from browser", async () => {
   const browserConn = await connect(`ws://127.0.0.1:${port()}/ws/browser`);
   await browserConn.first;
@@ -247,9 +278,16 @@ test("dashboard static assets are present for offline use", () => {
     assert.equal(fs.existsSync(full), true, rel);
   }
   const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+  const appSource = fs.readFileSync(path.join(publicDir, "js", "app.js"), "utf8");
+  const chartSource = fs.readFileSync(path.join(publicDir, "js", "charts.js"), "utf8");
   assert.match(html, /vendor\/chart\.umd\.min\.js/);
   assert.match(html, /chart-legend/);
   assert.match(html, /왼발/);
   assert.match(html, /오른발/);
   assert.doesNotMatch(html, /cdn\./);
+  assert.doesNotMatch(appSource, /innerHTML|insertAdjacentHTML/);
+  assert.match(appSource, /for \(const sample of samples/);
+  assert.match(appSource, /sample\.received_at_utc/);
+  assert.match(appSource, /textContent/);
+  assert.match(chartSource, /showLine: false/);
 });

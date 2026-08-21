@@ -31,7 +31,14 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-async def send_pattern(url: str, token: str, session_id: str, pattern: str, seconds: float = 2.0) -> None:
+async def send_pattern(
+    url: str,
+    token: str,
+    session_id: str,
+    pattern: str,
+    seconds: float = 2.0,
+    next_sequence: int = 1,
+) -> None:
     mapping = BeaconMapping("C3:00:00:3F:3B:7E", "C3:00:00:3F:3B:90")
     queue = PendingQueue(ROOT / "data" / "pending" / "integration-pending.jsonl")
     publisher = WebSocketPublisher(url, "rpi5-gait-test-01", token, queue, reconnect_min_s=1, reconnect_max_s=2)
@@ -45,7 +52,7 @@ async def send_pattern(url: str, token: str, session_id: str, pattern: str, seco
     agg = WindowAggregator(mapping, 500, 0.0, origin, lambda _w: None)
     elapsed = 0.0
     mono = 0
-    seq = 0
+    seq = next_sequence - 1
     while elapsed < seconds:
         for foot in ("left", "right"):
             rssi = pattern_rssi(pattern, foot, elapsed, {"left": -62, "right": -63})
@@ -116,19 +123,27 @@ def main() -> int:
                 await browser.send(jsonlib.dumps({
                     "message_type": "control",
                     "command": "start_session",
-                    "metadata": {"session_id": "integration-1", "phase": "sim"},
+                    "metadata": {"phase": "sim"},
                 }))
                 while True:
                     raw = await asyncio.wait_for(browser.recv(), timeout=3)
                     msg = jsonlib.loads(raw)
                     if msg.get("message_type") == "session_started":
+                        session_id = msg["payload"]["session_id"]
                         break
-            await send_pattern(f"ws://127.0.0.1:{port}/ws/receiver", "integration-token", "integration-1", "gait", seconds=1.2)
+            await send_pattern(
+                f"ws://127.0.0.1:{port}/ws/receiver",
+                "integration-token",
+                session_id,
+                "gait",
+                seconds=1.2,
+            )
+            return session_id
 
-        asyncio.run(start_and_send())
-        session_dir = ROOT / "data" / "sessions-integration" / "integration-1"
-        csv_path = session_dir / "integration-1-windows.csv"
-        jsonl_path = session_dir / "integration-1.jsonl"
+        session_id = asyncio.run(start_and_send())
+        session_dir = ROOT / "data" / "sessions-integration" / session_id
+        csv_path = session_dir / f"{session_id}-windows.csv"
+        jsonl_path = session_dir / f"{session_id}.jsonl"
         if not csv_path.exists() or not jsonl_path.exists():
             print("missing output files", session_dir)
             print(list(session_dir.parent.glob("**/*")))

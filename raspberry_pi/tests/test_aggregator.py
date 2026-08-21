@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from gait_rssi.aggregator import WindowAggregator, aggregate_samples, make_sample
 from gait_rssi.mapping import BeaconMapping
 from gait_rssi.timeutil import window_id_for
+from gait_rssi.app import packets_per_second, resume_sequence
 
 
 def mapping():
@@ -64,3 +65,15 @@ def test_flush_emits_complete_window_and_keeps_raw():
     assert left["aggregate"]["max_rssi"] == -61
     assert right["aggregate"]["missing"] is False
     assert right["aggregate"]["sample_count"] == 1
+
+
+def test_packets_per_second_uses_raw_count_and_window_size():
+    assert packets_per_second(5, 500) == 10.0
+    assert packets_per_second(1, 500) == 2.0
+    assert packets_per_second(0, 500) == 0.0
+    assert packets_per_second(5, 1000) == 5.0
+
+
+def test_resume_sequence_accounts_for_server_and_pending_state():
+    assert resume_sequence(21, 0) == 20
+    assert resume_sequence(21, 22) == 22
