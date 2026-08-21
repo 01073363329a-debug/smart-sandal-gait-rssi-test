@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0.0",
+  "receiver_id": "rpi5-gait-test-01",
+  "window_ms": 500,
+  "precheck_seconds": 60,
+  "heartbeat_interval_ms": 5000,
+  "reconnect_min_seconds": 1,
+  "reconnect_max_seconds": 30,
+  "clock_offset_warn_ms": 2000,
+  "server_port": 8080,
+  "beacons": {
+    "left": {
+      "foot": "left",
+      "display_name": "왼발",
+      "mac": "C3:00:00:3F:3B:7E"
+    },
+    "right": {
+      "foot": "right",
+      "display_name": "오른발",
+      "mac": "C3:00:00:3F:3B:90"
+    }
+  },
+  "quality": {
+    "missing_ratio_caution": 0.10,
+    "missing_ratio_unsuitable": 0.30,
+    "min_packets_per_precheck": 30,
+    "motion_threshold_floor_db": 3,
+    "motion_threshold_mad_multiplier": 3
+  }
+}

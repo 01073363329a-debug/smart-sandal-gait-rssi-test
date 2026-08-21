@@ -1,0 +1,373 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://local.smart-sandal-gait-rssi-test/schemas/websocket-messages.json",
+  "title": "Gait RSSI WebSocket messages",
+  "description": "Shared contract between Raspberry Pi collector, Windows server, and browser dashboard.",
+  "oneOf": [
+    { "$ref": "#/definitions/hello" },
+    { "$ref": "#/definitions/batch" },
+    { "$ref": "#/definitions/heartbeat" },
+    { "$ref": "#/definitions/precheckResult" },
+    { "$ref": "#/definitions/status" },
+    { "$ref": "#/definitions/ack" },
+    { "$ref": "#/definitions/control" },
+    { "$ref": "#/definitions/error" }
+  ],
+  "definitions": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "macAddress": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"
+    },
+    "foot": {
+      "type": "string",
+      "enum": ["left", "right"]
+    },
+    "nullableNumber": {
+      "type": ["number", "null"]
+    },
+    "rawSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "foot",
+        "beacon_mac",
+        "rssi",
+        "received_at_utc",
+        "monotonic_ms",
+        "window_id"
+      ],
+      "properties": {
+        "foot": { "$ref": "#/definitions/foot" },
+        "beacon_mac": { "$ref": "#/definitions/macAddress" },
+        "rssi": { "type": "integer", "minimum": -127, "maximum": 20 },
+        "received_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "monotonic_ms": { "type": "integer", "minimum": 0 },
+        "window_id": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "aggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sample_count",
+        "latest_rssi",
+        "min_rssi",
+        "max_rssi",
+        "mean_rssi",
+        "median_rssi",
+        "rssi_range",
+        "missing",
+        "window_started_at_utc",
+        "window_ended_at_utc"
+      ],
+      "properties": {
+        "sample_count": { "type": "integer", "minimum": 0 },
+        "latest_rssi": { "$ref": "#/definitions/nullableNumber" },
+        "min_rssi": { "$ref": "#/definitions/nullableNumber" },
+        "max_rssi": { "$ref": "#/definitions/nullableNumber" },
+        "mean_rssi": { "$ref": "#/definitions/nullableNumber" },
+        "median_rssi": { "$ref": "#/definitions/nullableNumber" },
+        "rssi_range": { "$ref": "#/definitions/nullableNumber" },
+        "missing": { "type": "boolean" },
+        "window_started_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "window_ended_at_utc": { "$ref": "#/definitions/utcTimestamp" }
+      }
+    },
+    "beaconWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "foot",
+        "beacon_mac",
+        "display_name",
+        "samples",
+        "aggregate"
+      ],
+      "properties": {
+        "foot": { "$ref": "#/definitions/foot" },
+        "beacon_mac": { "$ref": "#/definitions/macAddress" },
+        "display_name": { "type": "string", "minLength": 1 },
+        "samples": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/rawSample" }
+        },
+        "aggregate": { "$ref": "#/definitions/aggregate" }
+      }
+    },
+    "piStatus": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "scan_active",
+        "uptime_s",
+        "pending_queue_depth",
+        "reconnect_count",
+        "monotonic_ms"
+      ],
+      "properties": {
+        "scan_active": { "type": "boolean" },
+        "uptime_s": { "type": "number", "minimum": 0 },
+        "pending_queue_depth": { "type": "integer", "minimum": 0 },
+        "reconnect_count": { "type": "integer", "minimum": 0 },
+        "monotonic_ms": { "type": "integer", "minimum": 0 },
+        "bluetooth_adapter": { "type": ["string", "null"] },
+        "bleak_version": { "type": ["string", "null"] },
+        "hostname": { "type": ["string", "null"] }
+      }
+    },
+    "qualityInfo": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "precheck_status": {
+          "type": "string",
+          "enum": ["not_run", "ok", "caution", "unsuitable"]
+        },
+        "clock_offset_ms": { "type": ["number", "null"] },
+        "samples_per_sec": {
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        },
+        "missing_windows": {
+          "type": "object",
+          "additionalProperties": { "type": "integer" }
+        }
+      }
+    },
+    "hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_type",
+        "receiver_id",
+        "token",
+        "sent_at_utc"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "hello" },
+        "receiver_id": { "type": "string", "minLength": 1 },
+        "token": { "type": "string", "minLength": 1 },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "hostname": { "type": "string" },
+        "client_role": { "type": "string", "enum": ["receiver"] }
+      }
+    },
+    "batch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_type",
+        "receiver_id",
+        "session_id",
+        "sequence",
+        "sent_at_utc",
+        "window_started_at_utc",
+        "window_ended_at_utc",
+        "window_id",
+        "beacons",
+        "pi_status",
+        "quality"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "batch" },
+        "receiver_id": { "type": "string", "minLength": 1 },
+        "session_id": { "type": "string", "minLength": 1 },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "window_started_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "window_ended_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "window_id": { "type": "integer", "minimum": 0 },
+        "beacons": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["left", "right"],
+          "properties": {
+            "left": { "$ref": "#/definitions/beaconWindow" },
+            "right": { "$ref": "#/definitions/beaconWindow" }
+          }
+        },
+        "pi_status": { "$ref": "#/definitions/piStatus" },
+        "quality": { "$ref": "#/definitions/qualityInfo" }
+      }
+    },
+    "heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_type",
+        "receiver_id",
+        "sent_at_utc",
+        "monotonic_ms"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "heartbeat" },
+        "receiver_id": { "type": "string", "minLength": 1 },
+        "session_id": { "type": ["string", "null"] },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "monotonic_ms": { "type": "integer", "minimum": 0 },
+        "scan_active": { "type": "boolean" }
+      }
+    },
+    "precheckBeacon": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "foot",
+        "beacon_mac",
+        "packet_count",
+        "packets_per_sec",
+        "mean_interval_ms",
+        "median_interval_ms",
+        "min_interval_ms",
+        "max_interval_ms",
+        "rssi_mean",
+        "rssi_median",
+        "rssi_stdev",
+        "rssi_mad",
+        "missing_window_ratio",
+        "estimated_advertising_interval_ms",
+        "verdict"
+      ],
+      "properties": {
+        "foot": { "$ref": "#/definitions/foot" },
+        "beacon_mac": { "$ref": "#/definitions/macAddress" },
+        "display_name": { "type": "string" },
+        "packet_count": { "type": "integer", "minimum": 0 },
+        "packets_per_sec": { "type": "number" },
+        "mean_interval_ms": { "$ref": "#/definitions/nullableNumber" },
+        "median_interval_ms": { "$ref": "#/definitions/nullableNumber" },
+        "min_interval_ms": { "$ref": "#/definitions/nullableNumber" },
+        "max_interval_ms": { "$ref": "#/definitions/nullableNumber" },
+        "rssi_mean": { "$ref": "#/definitions/nullableNumber" },
+        "rssi_median": { "$ref": "#/definitions/nullableNumber" },
+        "rssi_stdev": { "$ref": "#/definitions/nullableNumber" },
+        "rssi_mad": { "$ref": "#/definitions/nullableNumber" },
+        "missing_window_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "estimated_advertising_interval_ms": { "$ref": "#/definitions/nullableNumber" },
+        "verdict": { "type": "string", "enum": ["ok", "caution", "unsuitable"] }
+      }
+    },
+    "precheckResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_type",
+        "receiver_id",
+        "sent_at_utc",
+        "duration_s",
+        "overall_verdict",
+        "beacons"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "precheck_result" },
+        "receiver_id": { "type": "string", "minLength": 1 },
+        "session_id": { "type": ["string", "null"] },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "started_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "ended_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "duration_s": { "type": "number" },
+        "overall_verdict": {
+          "type": "string",
+          "enum": ["ok", "caution", "unsuitable"]
+        },
+        "notes": { "type": "array", "items": { "type": "string" } },
+        "beacons": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["left", "right"],
+          "properties": {
+            "left": { "$ref": "#/definitions/precheckBeacon" },
+            "right": { "$ref": "#/definitions/precheckBeacon" }
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "schema_version",
+        "message_type",
+        "receiver_id",
+        "sent_at_utc",
+        "pi_status"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "status" },
+        "receiver_id": { "type": "string", "minLength": 1 },
+        "session_id": { "type": ["string", "null"] },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "pi_status": { "$ref": "#/definitions/piStatus" }
+      }
+    },
+    "ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_type",
+        "session_id",
+        "sequence",
+        "received_at_utc"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "ack" },
+        "session_id": { "type": "string" },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "received_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "duplicate": { "type": "boolean" }
+      }
+    },
+    "control": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema_version", "message_type", "command", "sent_at_utc"],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "control" },
+        "command": {
+          "type": "string",
+          "enum": [
+            "start_precheck",
+            "start_session",
+            "stop_session",
+            "pong"
+          ]
+        },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" },
+        "session_id": { "type": ["string", "null"] },
+        "metadata": { "type": "object" }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema_version", "message_type", "code", "detail", "sent_at_utc"],
+      "properties": {
+        "schema_version": { "$ref": "#/definitions/schemaVersion" },
+        "message_type": { "const": "error" },
+        "code": { "type": "string" },
+        "detail": { "type": "string" },
+        "sent_at_utc": { "$ref": "#/definitions/utcTimestamp" }
+      }
+    }
+  }
+}

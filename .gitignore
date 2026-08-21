@@ -1,0 +1,52 @@
+# Secrets and local env
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Runtime data, logs, pending queues
+data/
+**/data/
+pending/
+*.jsonl
+!shared/schema/*.json
+*.log
+tmp/
+temp/
+.cache/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+server/node_modules/
+npm-debug.log*
+.npm/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# Test artifacts
+coverage/
+.nyc_output/
+server/test-output/
+raspberry_pi/test-output/

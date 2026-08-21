@@ -1,0 +1,27 @@
+[project]
+name = "gait-rssi"
+version = "1.0.0"
+description = "Raspberry Pi BLE RSSI gait test collector"
+requires-python = ">=3.11"
+dependencies = [
+  "bleak>=0.22.3,<4",
+  "websockets>=12.0,<16",
+  "jsonschema>=4.20.0,<5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0,<9"]
+
+[project.scripts]
+gait-rssi = "gait_rssi.app:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

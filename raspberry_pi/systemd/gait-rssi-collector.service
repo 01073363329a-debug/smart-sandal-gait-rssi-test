@@ -1,0 +1,19 @@
+[Unit]
+Description=Smart sandal gait RSSI BLE collector
+After=network-online.target bluetooth.service
+Wants=network-online.target
+Requires=bluetooth.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/opt/smart-sandal-gait-rssi-test
+EnvironmentFile=-/etc/gait-rssi-collector.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/smart-sandal-gait-rssi-test/.venv/bin/python -m gait_rssi
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
