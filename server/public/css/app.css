@@ -37,8 +37,14 @@ button.primary { background: var(--left); }
 dt { color: var(--muted); font-size: 12px; }
 dd { margin: 4px 0 0; font-size: 24px; font-variant-numeric: tabular-nums; }
 .chart-panel, .quality, .diag { background: #121926; margin: 0 20px 16px; border-radius: 12px; }
-canvas { width: 100%; max-height: 280px; }
+.chart-wrap { position: relative; height: 280px; width: 100%; }
+.chart-legend { display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+.chart-legend .swatch { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.chart-legend .swatch.left { background: var(--left); }
+.chart-legend .swatch.right { background: var(--right); }
+.chart-legend .swatch.missing { background: transparent; border-top: 2px dashed #94a3b8; height: 0; }
 .chart-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.chart-wrap canvas { display: block; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .grid div { background: var(--panel); padding: 10px; border-radius: 8px; }
 .table-wrap { overflow: auto; }

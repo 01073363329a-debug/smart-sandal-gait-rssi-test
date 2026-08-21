@@ -1,28 +1,34 @@
 const LEFT = "#3b82f6";
 const RIGHT = "#f59e0b";
+const CHART_FONT = "'Segoe UI', 'Malgun Gothic', sans-serif";
 
-function lineDataset(label, color, yAxisID = "y") {
+function lineDataset(label, color) {
   return {
     label,
     borderColor: color,
     backgroundColor: color,
     data: [],
     spanGaps: false,
-    pointRadius: 0,
+    pointRadius: 2,
+    pointHoverRadius: 4,
     borderWidth: 2,
-    yAxisID,
+    parsing: false,
   };
 }
 
 function createCharts() {
+  if (typeof Chart !== "undefined") {
+    Chart.defaults.font.family = CHART_FONT;
+    Chart.defaults.color = "#e8eef7";
+  }
   const rssi = new Chart(document.getElementById("rssi-chart"), {
     type: "line",
     data: {
       datasets: [
-        lineDataset("왼발 median", LEFT),
-        lineDataset("오른발 median", RIGHT),
-        { ...lineDataset("왼발 raw", LEFT), borderDash: [4, 4], hidden: true, borderWidth: 1 },
-        { ...lineDataset("오른발 raw", RIGHT), borderDash: [4, 4], hidden: true, borderWidth: 1 },
+        lineDataset("왼발", LEFT),
+        lineDataset("오른발", RIGHT),
+        { ...lineDataset("왼발 raw", LEFT), borderDash: [4, 4], hidden: true, borderWidth: 1, pointRadius: 1 },
+        { ...lineDataset("오른발 raw", RIGHT), borderDash: [4, 4], hidden: true, borderWidth: 1, pointRadius: 1 },
       ],
     },
     options: chartOptions(-100, -30, "dBm"),
@@ -36,8 +42,8 @@ function createCharts() {
     type: "line",
     data: {
       datasets: [
-        lineDataset("왼발 packets/s", LEFT),
-        lineDataset("오른발 packets/s", RIGHT),
+        lineDataset("왼발", LEFT),
+        lineDataset("오른발", RIGHT),
       ],
     },
     options: chartOptions(0, 20, "pkt/s"),
@@ -53,20 +59,29 @@ function chartOptions(min, max, unit) {
     scales: {
       x: {
         type: "linear",
-        ticks: { color: "#9aa8bc" },
+        min: 0,
+        max: 30,
+        ticks: { color: "#9aa8bc", font: { family: CHART_FONT } },
         grid: { color: "#2b3648" },
-        title: { display: true, text: "초", color: "#9aa8bc" },
+        title: { display: true, text: "최근 30초", color: "#9aa8bc", font: { family: CHART_FONT } },
       },
       y: {
         min,
         max,
-        ticks: { color: "#9aa8bc" },
+        ticks: { color: "#9aa8bc", font: { family: CHART_FONT } },
         grid: { color: "#2b3648" },
-        title: { display: true, text: unit, color: "#9aa8bc" },
+        title: { display: true, text: unit, color: "#9aa8bc", font: { family: CHART_FONT } },
       },
     },
     plugins: {
-      legend: { labels: { color: "#e8eef7" } },
+      legend: {
+        display: true,
+        labels: {
+          color: "#e8eef7",
+          font: { family: CHART_FONT, size: 13 },
+          filter: (item) => !String(item.text || "").includes("raw"),
+        },
+      },
     },
   };
 }
@@ -78,11 +93,23 @@ function setYRange(chart, min, max) {
 }
 
 function pushPoint(dataset, x, y) {
-  dataset.data.push({ x, y });
+  if (!Number.isFinite(x)) {
+    return;
+  }
+  dataset.data.push({ x, y: y === null || y === undefined ? null : y });
   const cutoff = x - 30;
-  dataset.data = dataset.data.filter((point) => point.x >= cutoff);
+  while (dataset.data.length && dataset.data[0].x < cutoff) {
+    dataset.data.shift();
+  }
+}
+
+function setTimeWindow(chart, latestX) {
+  const end = Number.isFinite(latestX) ? latestX : 30;
+  chart.options.scales.x.min = Math.max(0, end - 30);
+  chart.options.scales.x.max = Math.max(30, end);
 }
 
 window.createCharts = createCharts;
 window.setYRange = setYRange;
 window.pushPoint = pushPoint;
+window.setTimeWindow = setTimeWindow;

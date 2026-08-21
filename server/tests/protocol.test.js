@@ -248,5 +248,8 @@ test("dashboard static assets are present for offline use", () => {
   }
   const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
   assert.match(html, /vendor\/chart\.umd\.min\.js/);
+  assert.match(html, /chart-legend/);
+  assert.match(html, /왼발/);
+  assert.match(html, /오른발/);
   assert.doesNotMatch(html, /cdn\./);
 });

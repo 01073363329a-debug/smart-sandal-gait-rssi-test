@@ -70,11 +70,20 @@
       <button id="apply-axis" type="button">축 적용</button>
     </div>
     <h3>최근 30초 median RSSI</h3>
-    <canvas id="rssi-chart"></canvas>
+    <div class="chart-legend">
+      <span class="swatch left"></span>왼발
+      <span class="swatch right"></span>오른발
+      <span class="swatch missing"></span>무수신(끊김)
+    </div>
+    <div class="chart-wrap"><canvas id="rssi-chart"></canvas></div>
     <h3>왼발 median - 오른발 median</h3>
-    <canvas id="diff-chart"></canvas>
+    <div class="chart-wrap"><canvas id="diff-chart"></canvas></div>
     <h3>비컨별 초당 수신 패킷 수</h3>
-    <canvas id="quality-chart"></canvas>
+    <div class="chart-legend">
+      <span class="swatch left"></span>왼발
+      <span class="swatch right"></span>오른발
+    </div>
+    <div class="chart-wrap"><canvas id="quality-chart"></canvas></div>
   </section>
 
   <section class="quality">

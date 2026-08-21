@@ -66,7 +66,7 @@ function onBatch(batch, offsetMs) {
   const right = batch.beacons.right;
   paintCard("left", left, batch.quality?.samples_per_sec?.left);
   paintCard("right", right, batch.quality?.samples_per_sec?.right);
-  const t = (Date.parse(batch.window_ended_at_utc) - state.originMs) / 1000;
+  const t = (Date.now() - state.originMs) / 1000;
   if (charts) {
     window.pushPoint(charts.rssi.data.datasets[0], t, left.aggregate.missing ? null : left.aggregate.median_rssi);
     window.pushPoint(charts.rssi.data.datasets[1], t, right.aggregate.missing ? null : right.aggregate.median_rssi);
@@ -76,10 +76,13 @@ function onBatch(batch, offsetMs) {
       ? null
       : Number(left.aggregate.median_rssi) - Number(right.aggregate.median_rssi);
     window.pushPoint(charts.diff.data.datasets[0], t, diff);
-    const leftRate = (left.aggregate.sample_count || 0) / 0.5;
-    const rightRate = (right.aggregate.sample_count || 0) / 0.5;
+    const leftRate = left.aggregate.missing ? 0 : (left.aggregate.sample_count || 0) / 0.5;
+    const rightRate = right.aggregate.missing ? 0 : (right.aggregate.sample_count || 0) / 0.5;
     window.pushPoint(charts.quality.data.datasets[0], t, leftRate);
     window.pushPoint(charts.quality.data.datasets[1], t, rightRate);
+    window.setTimeWindow(charts.rssi, t);
+    window.setTimeWindow(charts.diff, t);
+    window.setTimeWindow(charts.quality, t);
     charts.rssi.update("none");
     charts.diff.update("none");
     charts.quality.update("none");
@@ -188,10 +191,12 @@ function clearCharts() {
   if (!charts) {
     return;
   }
+  state.originMs = Date.now();
   for (const chart of Object.values(charts)) {
     for (const dataset of chart.data.datasets) {
       dataset.data = [];
     }
+    window.setTimeWindow(chart, 30);
     chart.update("none");
   }
   $("batch-body").innerHTML = "";
