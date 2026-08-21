@@ -8,6 +8,11 @@ function send(socket, payload) {
   }
 }
 
+export function isLoopbackAddress(address) {
+  const normalized = String(address || "").toLowerCase();
+  return normalized === "::1" || normalized.startsWith("127.") || normalized.startsWith("::ffff:127.");
+}
+
 export class Hub {
   constructor({ config, logger, validator, store, quality }) {
     this.config = config;
@@ -22,20 +27,61 @@ export class Hub {
   }
 
   attach(server) {
-    this.wss = new WebSocketServer({ server });
+    this.wss = new WebSocketServer({ server, maxPayload: this.config.wsMaxPayloadBytes });
     this.wss.on("connection", (socket, request) => {
+      socket.isAlive = true;
+      socket.on("pong", () => {
+        socket.isAlive = true;
+      });
+      socket.on("error", (error) => {
+        this.logger.warn("websocket connection error", { error: String(error) });
+      });
       const url = new URL(request.url, "http://localhost");
       if (url.pathname === "/ws/receiver") {
         this.handleReceiver(socket);
         return;
       }
       if (url.pathname === "/ws/browser") {
-        this.handleBrowser(socket);
+        this.handleBrowser(socket, request);
         return;
       }
       send(socket, { schema_version: "1.0.0", message_type: "error", code: "unknown_path", detail: url.pathname, sent_at_utc: utcNowIso() });
       socket.close();
     });
+    this.heartbeatTimer = setInterval(() => this.heartbeatSweep(), this.config.wsHeartbeatIntervalMs);
+    this.heartbeatTimer.unref?.();
+    this.wss.on("close", () => clearInterval(this.heartbeatTimer));
+  }
+
+  heartbeatSweep() {
+    for (const socket of this.wss.clients) {
+      if (socket.readyState !== undefined && socket.readyState !== 1) {
+        continue;
+      }
+      if (socket.isAlive === false) {
+        socket.terminate();
+        continue;
+      }
+      socket.isAlive = false;
+      socket.ping();
+    }
+  }
+
+  allowMessage(socket, role) {
+    const now = Date.now();
+    const state = socket.rateState || { startedAt: now, count: 0 };
+    if (now - state.startedAt >= 1000) {
+      state.startedAt = now;
+      state.count = 0;
+    }
+    state.count += 1;
+    socket.rateState = state;
+    if (state.count <= this.config.wsMessageRateLimit) {
+      return true;
+    }
+    send(socket, errorMessage("rate_limited", `${role} message rate exceeded`));
+    socket.close(1008, "rate limit exceeded");
+    return false;
   }
 
   status() {
@@ -68,6 +114,9 @@ export class Hub {
     let authed = false;
     let receiverId = null;
     socket.on("message", (raw) => {
+      if (!this.allowMessage(socket, "receiver")) {
+        return;
+      }
       let message;
       try {
         message = JSON.parse(String(raw));
@@ -85,6 +134,11 @@ export class Hub {
         }
         authed = true;
         receiverId = message.receiver_id;
+        if (this.receiver && this.receiver !== socket && this.receiver.readyState === 1) {
+          send(socket, errorMessage("receiver_already_connected", "Another receiver is already connected"));
+          socket.close(1008, "receiver already connected");
+          return;
+        }
         this.receiver = socket;
         this.logger.info("receiver connected", { receiver_id: receiverId });
         this.broadcast({ message_type: "server_status", payload: this.status(), sent_at_utc: utcNowIso() });
@@ -95,6 +149,7 @@ export class Hub {
             message_type: "control",
             command: "start_session",
             session_id: this.store.activeSessionId,
+            next_sequence: this.store.nextSequence(this.store.activeSessionId),
             metadata: this.store.active().metadata,
             sent_at_utc: utcNowIso(),
           });
@@ -152,6 +207,21 @@ export class Hub {
     if (message.message_type === "heartbeat") {
       send(socket, { schema_version: "1.0.0", message_type: "control", command: "pong", sent_at_utc: utcNowIso() });
       this.broadcast({ message_type: "heartbeat", payload: message, sent_at_utc: utcNowIso() });
+      return;
+    }
+    if (message.message_type === "error") {
+      this.quality.noteError(message.detail);
+      this.broadcast({ message_type: "error", payload: message, sent_at_utc: utcNowIso() });
+      if (["pending_storage_blocked", "pending_storage_write_failed", "missing_next_sequence"].includes(message.code)) {
+        const record = this.store.stopSession();
+        if (record) {
+          this.broadcast({
+            message_type: "session_stopped",
+            payload: { ...record.metadata, stop_reason: message.code },
+            sent_at_utc: utcNowIso(),
+          });
+        }
+      }
     }
   }
 
@@ -167,7 +237,25 @@ export class Hub {
     if (offset !== null && Math.abs(offset) > this.config.clockOffsetWarnMs) {
       this.quality.clockWarnings += 1;
     }
+    if (String(message.session_id).startsWith("idle-")) {
+      this.broadcast({
+        message_type: "batch",
+        payload: message,
+        server_received_at_utc: receivedAt,
+        clock_offset_ms: offset,
+        preview: true,
+        sent_at_utc: receivedAt,
+      });
+      return;
+    }
     const persist = this.store.persistBatch(message, receivedAt);
+    if (persist.status === "failed" || persist.status === "rejected") {
+      const detail = `batch ${message.session_id}:${message.sequence} was not stored: ${persist.error}`;
+      this.quality.noteError(detail);
+      send(socket, errorMessage("batch_not_stored", detail));
+      this.broadcast({ message_type: "error", payload: { code: "batch_not_stored", detail }, sent_at_utc: receivedAt });
+      return;
+    }
     if (persist.duplicate) {
       this.quality.noteBatch(message, { duplicate: true, clockOffsetMs: offset });
     } else {
@@ -185,6 +273,13 @@ export class Hub {
         });
       }
     }
+    if (persist.derivedError) {
+      const detail = `Raw JSONL is durable, but derived CSV writing failed: ${persist.derivedError}`;
+      this.quality.noteError(detail);
+      this.broadcast({ message_type: "error", payload: { code: "derived_csv_error", detail }, sent_at_utc: receivedAt });
+    }
+    // An ACK is sent only for an fsynced JSONL batch or a sequence that was
+    // confirmed in that durable file during recovery.
     send(socket, {
       schema_version: "1.0.0",
       message_type: "ack",
@@ -195,10 +290,18 @@ export class Hub {
     });
   }
 
-  handleBrowser(socket) {
+  handleBrowser(socket, request) {
+    socket.canControl = isLoopbackAddress(request.socket.remoteAddress);
     this.browsers.add(socket);
-    send(socket, { message_type: "server_status", payload: this.status(), sent_at_utc: utcNowIso() });
+    send(socket, {
+      message_type: "server_status",
+      payload: { ...this.status(), browser_control_allowed: socket.canControl },
+      sent_at_utc: utcNowIso(),
+    });
     socket.on("message", (raw) => {
+      if (!this.allowMessage(socket, "browser")) {
+        return;
+      }
       let message;
       try {
         message = JSON.parse(String(raw));
@@ -206,22 +309,33 @@ export class Hub {
         send(socket, errorMessage("invalid_json", "Browser payload is not JSON"));
         return;
       }
-      this.onBrowserMessage(message);
+      this.onBrowserMessage(socket, message);
     });
     socket.on("close", () => {
       this.browsers.delete(socket);
     });
   }
 
-  onBrowserMessage(message) {
+  onBrowserMessage(socket, message) {
     const command = message.command || message.message_type;
+    if (["start_session", "stop_session", "start_precheck", "clear_display"].includes(command) && !socket.canControl) {
+      send(socket, errorMessage("local_control_only", "Trial controls are available only on the server laptop"));
+      return;
+    }
     if (command === "start_session") {
-      const record = this.store.startSession(message.metadata || {});
+      let record;
+      try {
+        record = this.store.startSession(message.metadata || {});
+      } catch (error) {
+        send(socket, errorMessage("session_start_failed", String(error)));
+        return;
+      }
       this.sendToReceiver({
         schema_version: "1.0.0",
         message_type: "control",
         command: "start_session",
         session_id: record.sessionId,
+        next_sequence: this.store.nextSequence(record.sessionId),
         metadata: record.metadata,
         sent_at_utc: utcNowIso(),
       });
