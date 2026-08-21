@@ -112,6 +112,21 @@ test("Hub ACKs a duplicate only after it exists in durable JSONL", () => {
   assert.equal(duplicate.messages.find((message) => message.message_type === "ack")?.duplicate, true);
 });
 
+test("derived CSV failure keeps raw JSONL but stops the active session", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gait-hub-csv-failure-"));
+  const store = new SessionStore(root, { logger, sessionIdFactory: () => "sess-csv-failure" });
+  const record = store.startSession({});
+  const invalidTarget = path.join(root, "directory-instead-of-csv");
+  fs.mkdirSync(invalidTarget);
+  record.windowsCsv = invalidTarget;
+  const socket = fakeSocket();
+  makeHub(store).onBatch(socket, batch(record.sessionId));
+  assert.equal(socket.messages.some((message) => message.message_type === "ack"), true);
+  assert.equal(socket.messages.some((message) => message.command === "stop_session"), true);
+  assert.equal(store.activeSessionId, null);
+  assert.equal(fs.readFileSync(record.jsonl, "utf8").trim().split("\n").length, 1);
+});
+
 test("heartbeat sweep terminates stale sockets and pings live sockets", () => {
   let terminated = 0;
   let pinged = 0;

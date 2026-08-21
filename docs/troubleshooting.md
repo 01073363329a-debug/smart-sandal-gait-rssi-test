@@ -81,6 +81,8 @@ Pi의 `PENDING_QUEUE_PATH`(기본 `data/pending/pending.jsonl`)를 본다. 재�
 
 ACK는 서버 JSONL에 batch가 `fsync`되었거나, 서버 재시작 복구 과정에서 같은 sequence가 실제 JSONL에 존재하는 것이 확인된 경우에만 전송된다. `batch_not_stored`가 표시되면 pending 파일을 삭제하지 말고 서버의 `SESSION_DIR`, 디스크 여유 공간과 파일 권한을 확인한다.
 
+`derived_csv_error`가 표시되면 원본 JSONL은 저장됐지만 windows 또는 raw CSV 작성에 실패한 것이다. 시스템은 세션을 자동 종료한다. 해당 JSONL을 보존하고 디스크 여유·파일 권한을 해결한 뒤 새 세션으로 다시 시험한다.
+
 기본 보호값은 pending 최대 256 MiB, 최소 디스크 여유 512 MiB이다. `pending_storage_blocked`가 표시되면 새 시험을 시작하지 말고 다음을 확인한다.
 
 ```bash

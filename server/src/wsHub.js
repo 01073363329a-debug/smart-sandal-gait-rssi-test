@@ -277,6 +277,20 @@ export class Hub {
       const detail = `Raw JSONL is durable, but derived CSV writing failed: ${persist.derivedError}`;
       this.quality.noteError(detail);
       this.broadcast({ message_type: "error", payload: { code: "derived_csv_error", detail }, sent_at_utc: receivedAt });
+      const stopped = this.store.stopSession();
+      send(socket, {
+        schema_version: "1.0.0",
+        message_type: "control",
+        command: "stop_session",
+        session_id: stopped?.sessionId || message.session_id,
+        reason: "derived_csv_error",
+        sent_at_utc: receivedAt,
+      });
+      this.broadcast({
+        message_type: "session_stopped",
+        payload: stopped ? { ...stopped.metadata, stop_reason: "derived_csv_error" } : null,
+        sent_at_utc: receivedAt,
+      });
     }
     // An ACK is sent only for an fsynced JSONL batch or a sequence that was
     // confirmed in that durable file during recovery.

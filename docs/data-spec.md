@@ -43,7 +43,7 @@
 
 영상 파일은 저장하지 않는다. 영상 파일명만 메타데이터에 남긴다.
 
-JSONL이 원시 데이터의 기준 파일이다. 서버는 JSONL append와 `fsync` 성공 후에만 sequence를 저장 완료로 간주한다. 서버 재시작 시 meta와 JSONL을 읽어 활성 세션 및 실제 저장 sequence를 복구한다.
+JSONL이 원시 데이터의 기준 파일이다. 서버는 JSONL append와 `fsync` 성공 후에만 sequence를 저장 완료로 간주한다. 서버 재시작 시 meta와 JSONL을 읽어 활성 세션 및 실제 저장 sequence를 복구한다. JSONL 저장 뒤 파생 CSV 작성이 실패하면 원본 batch에는 ACK하되 세션을 즉시 오류 종료하여 불완전한 CSV 상태로 시험을 계속하지 않는다.
 
 raw sample에 개별 `received_at_utc`가 있으므로 대시보드 raw 점은 이 수집 시각을 사용한다. 500 ms 집계선은 `window_ended_at_utc`를 사용하며 브라우저 도착 시각을 사용하지 않는다.
 
